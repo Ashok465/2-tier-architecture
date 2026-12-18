@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: "DESTROY to delete ALL resources"
+        description: "Type DESTROY (capitals, no spaces) to delete ALL resources"
         required: true
         type: string
 
@@ -25,9 +25,17 @@ jobs:
     name: Terraform Destroy
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: ${{ inputs.confirm == 'DESTROY' }}
     # environment: production   # optional: uncomment to require reviewer approval
     steps:
+      - name: Check confirmation
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "DESTROY" ]; then
+            echo "::error::Confirmation must be exactly DESTROY (capitals, no spaces). You typed: '$CONFIRM'"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: hashicorp/setup-terraform@v3
@@ -49,7 +57,12 @@ jobs:
       - name: Require remote backend
         working-directory: ${{ env.WORKING_DIR }}
         run: |
-          grep -q 'backend "s3"' *.tf || { echo "::error::No S3 backend in terraform/*.tf. Destroy would use empty state."; exit 1; }
+          echo "Terraform files in checkout:"
+          ls -la *.tf
+          if ! grep -Eq 'backend[[:space:]]+"s3"' *.tf; then
+            echo "::error::No S3 backend found in terraform/*.tf. Destroy would use empty state."
+            exit 1
+          fi
 
       - name: Terraform Init
         working-directory: ${{ env.WORKING_DIR }}
@@ -62,7 +75,7 @@ jobs:
           COUNT=$(wc -l < state.txt)
           echo "Resources tracked in state: $COUNT"
           if [ "$COUNT" -eq 0 ]; then
-            echo "::error::State is empty. Nothing would be destroyed. Resources were created without this backend and must be deleted manually or imported."
+            echo "::error::State is empty. Nothing would be destroyed. Resources created without this backend must be deleted manually or imported."
             exit 1
           fi
 
@@ -79,4 +92,7 @@ jobs:
         run: |
           REMAINING=$(terraform state list | wc -l)
           echo "Resources remaining in state: $REMAINING"
-          [ "$REMAINING" -eq 0 ] || { echo "::error::Some resources were not destroyed"; exit 1; }
+          if [ "$REMAINING" -ne 0 ]; then
+            echo "::error::Some resources were not destroyed"
+            exit 1
+          fi
