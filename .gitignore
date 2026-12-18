@@ -1,17 +1,6 @@
-# Terraform Lockfile
-.terraform.lock.hcl
-
-
-# Terraform backend file
-
-**/terraform/backend.tf
-
-# Create a .gitignore so this can't happen again
-@"
 .terraform/
 *.tfstate
 *.tfstate.*
 *.tfplan
 tfplan
 crash.log
-"@ | Set-Content -Encoding ascii .gitignore
