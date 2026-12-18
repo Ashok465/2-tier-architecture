@@ -1,25 +1,31 @@
-# alb-path-routing
-UC:1 - Settingup ALB and Listener rules for different request paths
+# Deploy a highly available 2-tier architecture consisting of a web tier and a database tier in AWS environment
+UC:2 - Create and deploy a 2-tier architecture with a web and database tier using Terraform IAC.
 
-Incoming requests that can be classified based on homepage(default), register, image. Configure ALB and Listener rules to route requests to the below paths. Each of the types described below meeds to be served sepeartely. Use custom VPC and subnets ensure three EC2 instances running one AZ each. 
+Must Contain:
+============
+A custom VPC
+2 public subnets for the Web server tier
+2 private subnets for the database tier
+Appropriate route tables
+An EC2 instance with a web server(using Apache or Nginx) in each public subnet
+1 RDS MYSQL instance in private subnets
+Security groups configured for both web server and RDS instance
+Remote state management using AWS S3, Dynamo DB
+Provision the above AWS resources using IAC- Terraform and Github Actions.
 
-We have used user_data(sample below) attribute with a script that install and runs the nginx service. Further, each nginx is configured seperately to serve seperate paths:
+Output:
+======
+Target Architecture
+Target Technology Stack
+Implementation (AWS UI/ Terraform script)
+Create an understaning document based on implementation
 
-Instance A ---> responds to root path
-Instance A ---> responds to /images path
-Instance A ---> responds to /register path
-
-Access the homepage for Instance A , /images/ path for Instance B and /register/ path for Instance C.
-
-Expected Outcome:
-================
-
-Ensure the traffic is routed correctly to the appropriate EC2 instance based on the listener rule.
-
-Verify that the EC2 instances are serving the requests appropriately and that the ALB correctly distributes the traffic.
-
-Homepage requests : Requests to the root URL(/) are routed to the EC2 instance in AZ1 handling the Homepage.
-
-Images requests: Requests to the  /images are routed to the EC2 instance in AZ2 handling the images related content.
-
-Register requests: Requests to the  /register are routed to the EC2 instance in AZ3 handling the registration related content.
+Part-2 
+======
+Create Github Action workflow file that triggers on push to the main branch
+The workflow should have:
+=========================
+Setup Terraform
+Initialized Terraform
+Generate Terraform plan
+Static code analysis TFLint

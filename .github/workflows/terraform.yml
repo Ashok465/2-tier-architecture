@@ -15,24 +15,25 @@ on:
         options:
           - plan
           - apply
-          - destroy
+
+permissions:
+  contents: read
 
 env:
-  TF_VERSION: '1.6.0'
+  TF_VERSION: '1.10.0'
   WORKING_DIR: ./terraform
-  AWS_REGION: 'ap-south-2'   # set your region
+  AWS_REGION: 'ap-south-2'
 
 concurrency:
   group: terraform-state
   cancel-in-progress: false
 
 jobs:
-  # Push to main: runs automatically. Manual: runs for plan or apply.
+  # Runs on every push to main and on every manual run.
   plan:
     name: Terraform Plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name == 'push' || inputs.action != 'destroy'
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +47,11 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
+
+      - name: Require remote backend
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          grep -q 'backend "s3"' *.tf || { echo "::error::No S3 backend in terraform/*.tf. State would be lost after this run."; exit 1; }
 
       - name: Terraform Init
         working-directory: ${{ env.WORKING_DIR }}
@@ -116,71 +122,3 @@ jobs:
       - name: Terraform Output
         working-directory: ${{ env.WORKING_DIR }}
         run: terraform output
-
-  # Manual only, action = destroy. Step 1: show what would be deleted.
-  destroy-plan:
-    name: Terraform Destroy Plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    if: github.event_name == 'workflow_dispatch' && inputs.action == 'destroy'
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Terraform Init
-        working-directory: ${{ env.WORKING_DIR }}
-        run: terraform init -input=false
-
-      - name: Terraform Plan (destroy)
-        working-directory: ${{ env.WORKING_DIR }}
-        run: terraform plan -destroy -input=false -out=destroy.tfplan
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: destroy-tfplan
-          path: ${{ env.WORKING_DIR }}/destroy.tfplan
-          retention-days: 1
-
-  # Step 2: runs the exact plan from step 1, after optional approval.
-  destroy:
-    name: Terraform Destroy
-    runs-on: ubuntu-latest
-    needs: destroy-plan
-    timeout-minutes: 30
-    environment: production   # optional: add required reviewers in Settings → Environments
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Terraform Init
-        working-directory: ${{ env.WORKING_DIR }}
-        run: terraform init -input=false
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: destroy-tfplan
-          path: ${{ env.WORKING_DIR }}
-
-      - name: Terraform Destroy
-        working-directory: ${{ env.WORKING_DIR }}
-        run: terraform apply -input=false -auto-approve destroy.tfplan

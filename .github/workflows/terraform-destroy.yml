@@ -1,0 +1,82 @@
+name: Terraform Destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "DESTROY to delete ALL resources"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: '1.10.0'
+  WORKING_DIR: ./terraform
+  AWS_REGION: 'ap-south-2'
+
+concurrency:
+  group: terraform-state
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    name: Terraform Destroy
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: ${{ inputs.confirm == 'DESTROY' }}
+    # environment: production   # optional: uncomment to require reviewer approval
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Show AWS identity and region
+        run: |
+          aws sts get-caller-identity
+          echo "Region: ${{ env.AWS_REGION }}"
+
+      - name: Require remote backend
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          grep -q 'backend "s3"' *.tf || { echo "::error::No S3 backend in terraform/*.tf. Destroy would use empty state."; exit 1; }
+
+      - name: Terraform Init
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform init -input=false
+
+      - name: Verify state is not empty
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          terraform state list | tee state.txt
+          COUNT=$(wc -l < state.txt)
+          echo "Resources tracked in state: $COUNT"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::State is empty. Nothing would be destroyed. Resources were created without this backend and must be deleted manually or imported."
+            exit 1
+          fi
+
+      - name: Terraform Plan (destroy)
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform plan -destroy -input=false -out=destroy.tfplan
+
+      - name: Terraform Destroy
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform apply -input=false -auto-approve destroy.tfplan
+
+      - name: Verify state is empty after destroy
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          REMAINING=$(terraform state list | wc -l)
+          echo "Resources remaining in state: $REMAINING"
+          [ "$REMAINING" -eq 0 ] || { echo "::error::Some resources were not destroyed"; exit 1; }
